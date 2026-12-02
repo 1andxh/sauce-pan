@@ -115,3 +115,22 @@ def _load_folder(folder: Path) -> StemSet:
             warnings.append(f"{s.name}: {short / sr:.2f}s shorter than longest stem, padded with silence")
             s.audio = np.pad(s.audio, ((0, short), (0, 0)))
     return StemSet(sr=sr, stems=stems, source=folder, warnings=warnings)
+
+
+def write_audio(path: Path, audio: np.ndarray, sr: int) -> None:
+    """24-bit WAV: what distributors and streaming services expect.
+
+    No dither: at 24 bits the rounding error sits ~144 dB down, far below
+    anything audible, so dither would add nothing.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(path, np.clip(audio, -1.0, 1.0), sr, subtype="PCM_24")
+
+
+def song_name(source: Path) -> str:
+    """'Night Drive_stems' / 'Night Drive stems.zip' / 'Night Drive.wav' -> 'Night Drive'."""
+    name = source.stem if source.suffix else source.name
+    for suffix in ("_stems", " stems", "-stems", "_Stems", " Stems", "-Stems"):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return name

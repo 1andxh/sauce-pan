@@ -6,10 +6,16 @@ industry-style profile that holds up on phones, monitors and big systems.
 
 The command it installs is `master-beat`.
 
-> **Status:** early. `master-beat analyze` works today: it measures every stem
-> and the summed mix, compares the tonal balance against a genre preset or a
-> reference song, and explains in plain language what's wrong and why.
-> Mix fixing and mastering are being built in phases (see [Roadmap](#roadmap)).
+> **Status:** early. Two commands work today:
+> - `master-beat analyze` measures every stem and the summed mix, compares the
+>   tonal balance against a genre preset or a reference song, and explains in
+>   plain language what's wrong and why.
+> - `master-beat run` masters the summed stems (or a single bounce): tonal EQ
+>   toward the profile, then a true-peak limiter, written as a **loud** and a
+>   **streaming** (-14 LUFS) version with a report.
+>
+> Per-stem mix fixing and the louder clipper chain are coming in later phases
+> (see [Roadmap](#roadmap)).
 
 ---
 
@@ -49,6 +55,33 @@ uv run master-beat analyze "C:\Beats\Night Drive_stems.zip" --save report.txt
 uv run master-beat analyze "C:\Refs\song.wav" --genre trap               # measure a finished song
 ```
 A folder, a `.zip` of the folder, or a single finished song all work.
+
+### 4. Master
+```powershell
+uv run master-beat run "C:\Beats\Night Drive_stems" --genre trap
+uv run master-beat run "C:\Beats\Night Drive_stems" --ref "C:\Refs\song.wav"
+uv run master-beat run "C:\Beats\Night Drive.wav" --genre afrobeats   # a stereo bounce works too
+```
+Writes a folder next to the input:
+```
+Night Drive master\
+  Night Drive (loud).wav        <- genre loudness (e.g. -7 LUFS for trap), peaks <= -1 dBTP
+  Night Drive (streaming).wav   <- -14 LUFS, what Spotify/YouTube play at anyway; keeps more punch
+  report.txt                    <- findings + what the mastering did
+```
+Options: `--strength 0-1` (how far the EQ moves toward the target, default
+0.6), `--out FOLDER`.
+
+**Why two versions?** Streaming services turn loud songs *down* to about
+-14 LUFS. A loud master gets turned down but keeps its flattened peaks, so it
+can sound smaller there than a dynamic master. The loud version is for
+everywhere else: sending to artists, phones, systems, DJs.
+
+**If the loud version falls short of the target**, the report says so. The
+limiter is capped at 12 dB of peak reduction, because beyond that kicks and
+snares lose their snap. Falling short usually means the low end dominates: sub
+bass uses up peak headroom but counts for little in measured loudness. The
+clipper in phase 6 is what lets trap-style masters get to -7 cleanly.
 
 Genres: `default`, `trap`, `drill`, `afrobeats`, `rnb`.
 
@@ -127,8 +160,8 @@ compression -> 808 harmonics for phones -> clipper -> true-peak limiter
 | 0 | Test whether Waves plugins load from Python (`tools/waves_spike.py`) | hosting works; limiter test pending |
 | 1 | Load, classify, analyze, text report (`analyze` command) | done |
 | 2 | Genre profiles (trap, afrobeats, R&B, drill) + `--ref track.wav` | done |
-| 3 | Basic master: tonal EQ + limiter, loud and streaming versions (`run` command) | next |
-| 4 | HTML report with spectrum and loudness graphs | |
+| 3 | Basic master: tonal EQ + limiter, loud and streaming versions (`run` command) | done |
+| 4 | HTML report with spectrum and loudness graphs | next |
 | 5 | Mix engine: mono low end, kick/808 alignment, resonance removal, dynamic EQ for clashing stems, level balance | |
 | 6 | Pro loudness chain: multiband compression, clipper, true-peak limiter, auto-tuning | |
 | 7 | Translation: 808 harmonics so bass is audible on phones, phone/car/club previews | |
@@ -156,6 +189,9 @@ src/beatmaster/
   presets/*.toml    genre preset recipes
   dsp/loudness.py   LUFS (via pyloudnorm), loudness over time, true peak
   findings.py       measurements -> advice with reasons
+  master/tonal.py   linear-phase EQ toward the profile's tonal shape
+  master/limiter.py look-ahead true-peak limiter
+  master/chain.py   EQ -> limiter, loudness targeting, loud + streaming versions
   report/text.py    text report
 tests/              synthetic signals with known correct answers
 tools/              one-off scripts (Waves check)

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from ..analyze import Analysis
 from ..findings import SessionReport
-from ..profiles import CEILING_DBTP, STREAMING_LUFS, ToneComparison
+from ..master.chain import MasterResult
+from ..profiles import CEILING_DBTP, STREAMING_LUFS, ToneComparison, compare
 
 _LABEL = {"fix": "FIX  ", "check": "CHECK", "info": "INFO "}
 
@@ -75,3 +76,24 @@ def _stem_table(report: SessionReport) -> list[str]:
             f"{a.correlation:+5.2f} {a.low_share:6.0%}"
         )
     return lines
+
+
+def render_master(result: MasterResult, report: SessionReport, files: list[str]) -> str:
+    """Mastering section: what the chain did and what came out."""
+    profile = report.tone.profile if report.tone else None
+    lines = ["", "Mastering", "  tonal EQ applied (change per region, dB):"]
+    lines.append("    " + "  ".join(f"{k} {v:+.1f}" for k, v in result.eq.region_gains_db.items()))
+    lines.append(f"  {'version':<10}{'target':>8}{'LUFS':>7}{'TP dBTP':>9}{'PLR':>6}{'gain in':>9}{'max GR':>8}{'avg GR':>8}")
+    for v in result.versions:
+        a = v.analysis
+        lines.append(f"  {v.name:<10}{v.target_lufs:8.1f}{a.lufs:7.1f}{a.true_peak:+9.1f}{a.plr:6.1f}"
+                     f"{v.gain_db:+9.1f}{v.limiter.max_reduction_db:8.1f}{v.limiter.avg_reduction_db:8.1f}")
+    if profile:
+        after = compare(result.versions[0].analysis, profile)
+        lines.append(f"  tonal distance to {profile.name}: {report.tone.score:.2f} before -> {after.score:.2f} after "
+                     "(under 1.0 = within tolerance)")
+    lines.append("  gain in = level added before the limiter; GR = gain reduction (how hard the limiter worked).")
+    for n in result.notes:
+        lines.append(f"  note: {n}")
+    lines += ["", "Files"] + [f"  {f}" for f in files]
+    return "\n".join(lines)
