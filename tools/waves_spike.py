@@ -1,15 +1,14 @@
 """Phase 0: can Python (via Spotify's pedalboard) load and run Waves plugins?
 
-Run on the Windows machine where Waves 15 is installed and licensed:
+Run on the Windows machine where Waves is installed and licensed:
 
-    pip install pedalboard numpy
-    python tools/waves_spike.py
+    uv run --with pedalboard python tools/waves_spike.py
 
 Why this is a separate test: Waves doesn't ship one .vst3 file per plugin.
-It ships a "WaveShell" — one file that contains every Waves plugin inside it.
-A host has to open the shell and then ask for a specific plugin by name.
-pedalboard supports that, but licensing/shell quirks mean we only trust it
-after seeing it work on your machine.
+It ships "WaveShells" — container files that hold the plugins installed at
+that version (WaveShell1-VST3 14.12 holds what was installed with v14.12, and
+so on). A host opens a shell and asks for a plugin by name. So we search
+*every* shell, not just the newest one.
 """
 
 import glob
@@ -23,31 +22,50 @@ SEARCH = [
     r"C:\Program Files\Common Files\VST3\**\WaveShell*.vst3",
 ]
 
+# Plugin families useful for mixing/mastering, by name prefix.
+USEFUL = {
+    "limiter": ("L1", "L2", "L3", "L4", "WLM"),
+    "compressor": ("C1", "C4", "C6", "Renaissance Comp", "R-Comp", "SSL", "API-2500", "CLA-2A", "CLA-76",
+                   "Abbey Road", "MV2", "Kramer", "dbx", "PIE"),
+    "eq": ("Q10", "H-EQ", "F6", "Renaissance Eq", "REQ", "LinEQ", "PuigTec", "API-550", "API-560", "Scheps 73"),
+    "multiband": ("LinMB", "C4", "C6", "Vitamin"),
+    "saturation/bass": ("MaxxBass", "RBass", "Renaissance Bass", "Submarine", "J37", "Kramer Tape", "Abbey Road Saturator"),
+    "stereo": ("S1", "Center", "PAZ", "Brauer"),
+}
+
 shells = sorted({p for pattern in SEARCH for p in glob.glob(pattern, recursive=True)})
 if not shells:
     sys.exit("No WaveShell*.vst3 found. Check Waves Central installed the VST3 format.")
 
-print("Found shells:")
-for s in shells:
-    print("  ", s)
+where: dict[str, str] = {}  # plugin name -> shell it lives in (newest wins)
+for shell in shells:
+    try:
+        names = pedalboard.VST3Plugin.get_plugin_names_for_file(shell)
+    except Exception as e:  # noqa: BLE001 - we want to see any failure
+        print(f"Could not open {shell}: {e!r}")
+        continue
+    print(f"{len(names):4d} plugins in {shell}")
+    for n in names:
+        where[n] = shell
 
-shell = shells[-1]
-try:
-    names = pedalboard.VST3Plugin.get_plugin_names_for_file(shell)
-except Exception as e:  # noqa: BLE001 - we want to see any failure
-    sys.exit(f"Could not open {shell}: {e!r}")
+print(f"\n{len(where)} plugins in total.\n")
+for family, prefixes in USEFUL.items():
+    found = sorted(n for n in where if n.startswith(prefixes))
+    print(f"{family:16s} {', '.join(found) if found else '(none)'}")
 
-print(f"\n{len(names)} plugins inside {shell}")
-wanted = [n for n in names if any(k in n for k in ("L2", "C6", "Q10", "L3", "SSL", "API"))]
-for n in wanted[:30]:
-    print("  ", n)
+print("\nAll plugin names:")
+print(", ".join(sorted(where)))
 
-# Try actually processing audio through one limiter.
-target = next((n for n in names if n.startswith("L2")), None) or (wanted[0] if wanted else names[0])
-print(f"\nLoading '{target}' and processing 2 s of noise...")
-plugin = pedalboard.load_plugin(shell, plugin_name=target)
+# Process noise through a real limiter, the most important plugin for us.
+limiters = sorted(n for n in where if n.startswith(USEFUL["limiter"]))
+if not limiters:
+    sys.exit("\nNo Waves limiter found. Hosting works, but the chain will use built-in processing.")
+target = next((n for n in limiters if n.startswith("L2")), limiters[0])
+print(f"\nLoading '{target}' from {where[target]} and processing 2 s of noise...")
+plugin = pedalboard.load_plugin(where[target], plugin_name=target)
 audio = (np.random.default_rng(0).standard_normal((2, 88200)) * 0.3).astype(np.float32)
 out = plugin(audio, 44100)
-print("Parameters:", list(plugin.parameters.keys())[:15])
+print("Parameters:", list(plugin.parameters.keys()))
 print(f"In peak {np.abs(audio).max():.3f} -> out peak {np.abs(out).max():.3f}")
-print("\nSUCCESS: Waves works from Python. Paste this whole output back to Claude.")
+print("(A working limiter should hold the out peak at or below its ceiling, ~1.0 or less.)")
+print("\nDone. Paste this whole output back to Claude.")
