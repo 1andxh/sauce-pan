@@ -13,7 +13,7 @@ from enum import Enum
 
 
 class Role(str, Enum):
-    MASTER = "master"   # FL's master render: excluded, it's already the full mix
+    MASTER = "master"   # a full-mix copy (FL's Master or Current track): excluded from the sum
     VOCAL = "vocal"
     KICK = "kick"
     BASS = "bass"       # 808s, sub, bass lines, log drums
@@ -38,7 +38,8 @@ LOW_END_ROLES = {Role.KICK, Role.BASS}
 # Checked in order; first match wins. Order matters: "808 kick" counts as bass,
 # "log drum" (amapiano) is bass not percussion.
 _RULES: list[tuple[Role, tuple[str, ...]]] = [
-    (Role.MASTER, ("master", "mixdown", "full mix")),
+    # FL's "Current" mixer track exports as a copy of the whole mix, like Master.
+    (Role.MASTER, ("master", "mixdown", "full mix", "current")),
     (Role.VOCAL, ("vox", "vocal", "voc", "adlib", "acapella", "acappella", "lead vox")),
     (Role.BASS, ("808", "bass", "bassline", "sub", "log drum", "logdrum", "reese")),
     (Role.KICK, ("kick", "kik", "bd")),

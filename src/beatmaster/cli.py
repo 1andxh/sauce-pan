@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 from .findings import build_report, sum_stems
-from .classify import classify_all
 from .io import StemError, load_stems, song_name, write_audio
 from .master.chain import master
 from .profiles import available_presets, load_preset, load_reference
@@ -38,7 +37,9 @@ def _run(args: argparse.Namespace) -> int:
     if stemset.single_track:
         mix = stemset.stems[0].audio
     else:
-        mix = sum_stems(stemset, classify_all([s.name for s in stemset.stems]))
+        # Reuse the report's roles so run sums exactly what the report describes
+        # (including any full-mix copies it found and excluded).
+        mix = sum_stems(stemset, [s.role for s in report.stems])
 
     print(f"Mastering {stemset.source} against {profile.name} ({profile.source})...")
     result = master(mix, stemset.sr, profile, strength=args.strength)

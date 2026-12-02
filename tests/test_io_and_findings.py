@@ -98,3 +98,30 @@ def test_clipping_fl_master_is_reported(tmp_path):
     write(tmp_path, "Kick", stereo(sine(55, amp=0.5)))
     found = _findings_for(tmp_path, "Master", stereo(np.clip(sine(55, amp=2.0), -1, 1)))
     assert any(f.level == "fix" and "clipping" in f.what for f in found)
+
+
+def test_fl_current_track_is_treated_as_a_mix_copy():
+    from beatmaster.classify import Role, classify_all
+    assert classify_all(["snooze_Current", "snooze_Master", "snooze_Sub bass"]) == [Role.MASTER, Role.MASTER, Role.BASS]
+
+
+def test_unnamed_copy_of_master_is_excluded_but_a_loud_808_is_not(tmp_path):
+    # The 808 makes up almost the whole beat, and FL's master bus adds ~5 dB
+    # of gain (like the real 'snooze' export). Shape alone can't tell the 808
+    # from a copy of the mix; the level difference can.
+    bass, hats = stereo(sine(45, amp=0.5)), stereo(sine(8000, amp=0.03))
+    master_bus = (bass + hats) * 10 ** (5 / 20)
+    write(tmp_path, "Song_808", bass)
+    write(tmp_path, "Song_Hats", hats)
+    write(tmp_path, "Song_Master", master_bus)
+    write(tmp_path, "Song_Bounce v2", master_bus)    # same as master under another name
+    ss = load_stems(tmp_path)
+    corr = np.sum(ss.stems[0].audio * master_bus) / np.sqrt(np.sum(ss.stems[0].audio ** 2) * np.sum(master_bus ** 2))
+    assert corr > 0.99                               # proves the level check is what saves the 808
+    report = build_report(ss)
+    roles = {s.name: s.role.value for s in report.stems}
+    assert roles["Song_Bounce v2"] == "master"
+    assert roles["Song_808"] == "bass"
+    # Mix = 808 + hats only, i.e. the master minus its 5 dB bus gain.
+    master = next(s for s in report.stems if s.name == "Song_Master").analysis
+    assert abs((master.lufs - report.mix.lufs) - 5.0) < 0.1

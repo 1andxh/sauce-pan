@@ -50,6 +50,38 @@ MIX_CORR_MIN = 0.2           # whole-mix L/R correlation below this = mono-colla
 INVERTED_CORR = -0.2         # stem correlation below this = sides partly inverted, not just unrelated
 
 
+DUPLICATE_CORR = 0.99        # a stem this correlated with the master render...
+DUPLICATE_LEVEL_DB = 1.0     # ...and this close in level is a copy of the full mix
+
+
+def _rms_db(x: np.ndarray) -> float:
+    return float(10 * np.log10(np.mean(x**2) + 1e-30))
+
+
+def find_mix_copies(stemset: StemSet, roles: list[Role]) -> list[int]:
+    """Indexes of stems that are really the whole mix under another name.
+
+    Name rules catch "Master" and "Current", but a bounce can be called
+    anything. Summing a full-mix copy with the stems doubles every sound, so
+    compare each stem with the master render: same shape (correlation ~1)
+    and same level means it's a copy. The level check matters: in a
+    bass-heavy beat the 808 stem alone can correlate strongly with the
+    master, but it's several dB quieter.
+    """
+    masters = [s.audio for s, r in zip(stemset.stems, roles) if r is Role.MASTER]
+    if not masters:
+        return []
+    ref = masters[0]
+    copies = []
+    for i, (s, r) in enumerate(zip(stemset.stems, roles)):
+        if r is Role.MASTER or not np.any(s.audio):
+            continue
+        corr = float(np.sum(s.audio * ref) / np.sqrt(np.sum(s.audio**2) * np.sum(ref**2)))
+        if corr > DUPLICATE_CORR and abs(_rms_db(s.audio) - _rms_db(ref)) < DUPLICATE_LEVEL_DB:
+            copies.append(i)
+    return copies
+
+
 def sum_stems(stemset: StemSet, roles: list[Role]) -> np.ndarray:
     """Rebuild the mix: plain sum of every stem except FL's master render."""
     keep = [s.audio for s, r in zip(stemset.stems, roles) if r is not Role.MASTER]
@@ -61,7 +93,8 @@ def _stem_findings(stems: list[StemReport]) -> list[Finding]:
     for st in stems:
         a, name = st.analysis, st.name
         if st.role is Role.MASTER:
-            out.append(Finding("info", name, "Treated as FL's master render and left out of the mix sum.",
+            out.append(Finding("info", name, "A copy of the full mix (FL's Master/Current track, or identical to it); "
+                               "left out of the mix sum.",
                                "Adding it would double every sound. Rename it if it's actually a stem."))
             if a.sample_peak >= CLIPPED_PEAK_DB:
                 out.append(Finding("fix", name, f"FL's master output is clipping (true peak {a.true_peak:+.1f} dBTP).",
@@ -155,6 +188,8 @@ def build_report(stemset: StemSet, profile: Profile | None = None) -> SessionRep
         summary = "Track"
     else:
         roles = classify_all([s.name for s in stemset.stems])
+        for i in find_mix_copies(stemset, roles):
+            roles[i] = Role.MASTER
         stems = [StemReport(s.name, r, analyze(s.audio, stemset.sr)) for s, r in zip(stemset.stems, roles)]
         mix = analyze(sum_stems(stemset, roles), stemset.sr)
         out += _stem_findings(stems)
