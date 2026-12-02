@@ -60,7 +60,10 @@ print(", ".join(sorted(where)))
 limiters = sorted(n for n in where if n.startswith(USEFUL["limiter"]))
 if not limiters:
     sys.exit("\nNo Waves limiter found. Hosting works, but the chain will use built-in processing.")
-target = next((n for n in limiters if n.startswith("L2")), limiters[0])
+# Waves ships "<name> Mono" and "<name> Stereo"; our audio is stereo, so a
+# Mono instance rejects it. Prefer Stereo variants.
+stereo_first = sorted(limiters, key=lambda n: "Stereo" not in n)
+target = next((n for n in stereo_first if n.startswith("L2")), stereo_first[0])
 print(f"\nLoading '{target}' from {where[target]} and processing 2 s of noise...")
 plugin = pedalboard.load_plugin(where[target], plugin_name=target)
 audio = (np.random.default_rng(0).standard_normal((2, 88200)) * 0.3).astype(np.float32)
