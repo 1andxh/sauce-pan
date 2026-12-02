@@ -125,3 +125,19 @@ def test_unnamed_copy_of_master_is_excluded_but_a_loud_808_is_not(tmp_path):
     # Mix = 808 + hats only, i.e. the master minus its 5 dB bus gain.
     master = next(s for s in report.stems if s.name == "Song_Master").analysis
     assert abs((master.lufs - report.mix.lufs) - 5.0) < 0.1
+
+
+def test_unnamed_808_is_never_told_to_high_pass(tmp_path):
+    # Like 'snooze_Insert 4': unnamed, 87% sub. Advising a high-pass here
+    # would gut the low end. It should be treated as a likely kick/808.
+    wide_808 = stereo(sine(50, amp=0.4), sine(50, amp=0.4, phase=np.pi / 2))
+    found = _findings_for(tmp_path, "snooze_Insert 4", wide_808)
+    assert not any("high-pass" in f.why for f in found)
+    assert any("probably a kick or 808" in f.what for f in found)
+    assert any("stereo" in f.what and f.level == "fix" for f in found)   # low-end checks apply
+
+
+def test_named_melody_with_rumble_still_gets_high_pass_advice(tmp_path):
+    keys = stereo(sine(60, amp=0.3) + sine(440, amp=0.1))
+    found = _findings_for(tmp_path, "Keys", keys)
+    assert any("high-pass" in f.why for f in found)

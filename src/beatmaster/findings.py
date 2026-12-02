@@ -48,6 +48,7 @@ RUMBLE_SHARE = 0.20          # non-bass stem with >20% of its energy under 100 H
 CLIPPED_PEAK_DB = -0.1       # stem sample peak this close to 0 dBFS = likely clipped export
 MIX_CORR_MIN = 0.2           # whole-mix L/R correlation below this = mono-collapse risk
 INVERTED_CORR = -0.2         # stem correlation below this = sides partly inverted, not just unrelated
+LIKELY_LOW_END_SHARE = 0.6   # unnamed stem with this much energy under 100 Hz: probably kick/808
 
 
 DUPLICATE_CORR = 0.99        # a stem this correlated with the master render...
@@ -105,7 +106,16 @@ def _stem_findings(stems: list[StemReport]) -> list[Finding]:
         if a.silent:
             out.append(Finding("info", name, "Stem is silent.", "Probably an unused mixer insert; safe to skip in export."))
             continue
-        if st.role is Role.UNKNOWN:
+        # An unnamed stem that's mostly sub is almost certainly a kick or 808.
+        # Treat it as low end: check it for stereo bass, and never advise
+        # high-passing it (that would gut the beat's low end).
+        likely_low = st.role is Role.UNKNOWN and a.low_share > LIKELY_LOW_END_SHARE
+        is_low_end = st.role in LOW_END_ROLES or likely_low
+        if likely_low:
+            out.append(Finding("check", name, f"Unnamed, but {a.low_share:.0%} of its energy is below 100 Hz, so it's "
+                               "probably a kick or 808. Treated as low end.",
+                               "Name the FL mixer insert ('Kick' or '808') so the tool doesn't have to guess."))
+        elif st.role is Role.UNKNOWN:
             out.append(Finding("check", name, "Couldn't tell what this stem is from its name; treated generically.",
                                "Name the FL mixer insert (e.g. 'Keys', '808', 'Vox') so later stages treat it correctly."))
         if a.sample_peak >= CLIPPED_PEAK_DB:
@@ -119,12 +129,15 @@ def _stem_findings(stems: list[StemReport]) -> list[Finding]:
             out.append(Finding("fix", name, f"Left and right are out of phase (correlation {a.correlation:+.2f}).",
                                "When the two sides are inverted copies, summing to mono (phones, clubs, Bluetooth "
                                "speakers) makes this sound cancel and vanish. Check stereo wideners / phase-invert switches."))
-        if st.role in LOW_END_ROLES and a.low_share > 0.05 and a.low_side_db > LOW_SIDE_MAX_DB:
+        if is_low_end and a.low_share > 0.05 and a.low_side_db > LOW_SIDE_MAX_DB:
             out.append(Finding("fix", name, f"Low end below {MONO_BELOW_HZ:.0f} Hz is stereo "
                                f"(side is {a.low_side_db:.0f} dB vs mid).",
                                "Club systems and phones play bass in mono. Stereo bass partly cancels when summed, "
                                "so the 808/kick loses weight exactly where it matters. Keep it mono below ~120 Hz."))
-        if st.role not in LOW_END_ROLES and st.role is not Role.FX and a.low_share > RUMBLE_SHARE:
+        # Only advise a high-pass when we know the stem isn't meant to carry bass.
+        # For an unnamed stem we don't know that, so the naming advice above is enough.
+        if (not is_low_end and st.role not in (Role.FX, Role.UNKNOWN)
+                and a.low_share > RUMBLE_SHARE):
             out.append(Finding("check", name, f"{a.low_share:.0%} of its energy is below 100 Hz.",
                                "Below 100 Hz belongs to the kick and 808. Low energy in other stems stacks up as "
                                "mud and steals limiter headroom, making the master quieter. A high-pass filter "
