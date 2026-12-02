@@ -96,3 +96,13 @@ def test_too_much_low_end_overall_is_still_flagged():
     p = load_preset("trap")
     tone = compare(analyze(shaped_noise(_shift_low_end_up(p.bands_db, extra_db=6)), SR), p)
     assert any(f.level == "check" and "Total low end" in f.what for f in _tone_findings(tone))
+
+
+def test_region_report_shows_real_gains_not_shares():
+    # Cut only the bass region of a bass-dominated mix. Old reporting (share of
+    # total) showed the other regions "boosted"; they must read ~0.
+    p = load_preset("trap")
+    gains = np.where((THIRD_OCTAVE_HZ >= 60) & (THIRD_OCTAVE_HZ < 250), -3.0, 0.0)
+    r = tonal.region_gains(p.bands_db, gains)
+    assert abs(r["bass"] - (-3.0)) < 1e-9
+    assert all(abs(r[k]) < 1e-9 for k in ("low_mids", "mids", "upper_mids", "air"))

@@ -20,8 +20,8 @@ from dataclasses import dataclass
 import numpy as np
 import scipy.signal
 
-from ..analyze import THIRD_OCTAVE_HZ, Analysis
-from ..profiles import Profile, normalise, regions_from_bands, span_db
+from ..analyze import REGIONS, THIRD_OCTAVE_HZ, Analysis
+from ..profiles import Profile, normalise, span_db
 
 MAX_BOOST_DB = 3.0    # boosting costs limiter headroom, so boost less than cut
 MAX_CUT_DB = 6.0
@@ -33,7 +33,7 @@ LOW_END_HZ = 120.0    # below this, match total low-end level only (see design()
 @dataclass
 class TonalEq:
     band_gains_db: np.ndarray        # per 1/3 octave
-    region_gains_db: dict[str, float]  # average gain per region, for the report
+    region_gains_db: dict[str, float]  # real gain per region (see region_gains), for the report
 
 
 def design(mix: Analysis, profile: Profile, strength: float = 0.6) -> TonalEq:
@@ -52,10 +52,22 @@ def design(mix: Analysis, profile: Profile, strength: float = 0.6) -> TonalEq:
     smooth = 0.25 * padded[:-2] + 0.5 * padded[1:-1] + 0.25 * padded[2:]
     gains = np.clip(strength * smooth, -MAX_CUT_DB, MAX_BOOST_DB)
     gains = np.where((diff > NO_CONTENT_DB) & (gains > 0), 0.0, gains)
-    # Report the curve's effect per region as the change in that region's energy.
-    after = regions_from_bands(yours + gains)
-    before = regions_from_bands(yours)
-    return TonalEq(gains, {k: after[k] - before[k] for k in before})
+    return TonalEq(gains, region_gains(yours, gains))
+
+
+def region_gains(bands_db: np.ndarray, gains_db: np.ndarray) -> dict[str, float]:
+    """The EQ's real effect per region: energy after / energy before, in dB.
+
+    Deliberately *not* via normalised shapes: cutting the region that holds
+    most of the energy makes every other region's *share* rise, so they'd
+    report a "boost" the EQ never applied.
+    """
+    power = 10 ** (bands_db / 10)
+    out = {}
+    for name, (lo, hi) in REGIONS.items():
+        m = (THIRD_OCTAVE_HZ >= lo) & (THIRD_OCTAVE_HZ < hi)
+        out[name] = float(10 * np.log10(np.sum(power[m] * 10 ** (gains_db[m] / 10)) / np.sum(power[m])))
+    return out
 
 
 def apply(audio: np.ndarray, sr: int, eq: TonalEq, numtaps: int = 8191) -> np.ndarray:
