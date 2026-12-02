@@ -51,3 +51,48 @@ def test_no_boost_where_there_is_no_content():
     no_sub[THIRD_OCTAVE_HZ < 60] -= 30                   # sub practically absent
     eq = tonal.design(analyze(shaped_noise(no_sub), SR), p)
     assert np.all(eq.band_gains_db[THIRD_OCTAVE_HZ < 50] <= 0)
+
+
+def _shift_low_end_up(bands, extra_db=0.0):
+    """Move energy from the sub bands (<60 Hz) to 60-120 Hz, keeping the low-end
+    total the same (plus `extra_db`): what an 808 in a higher key does."""
+    from beatmaster.profiles import span_db
+    shifted = bands.copy()
+    sub, upper = THIRD_OCTAVE_HZ < 60, (THIRD_OCTAVE_HZ >= 60) & (THIRD_OCTAVE_HZ < 120)
+    shifted[sub] -= 8
+    total_before = 10 ** (span_db(bands, 0, 120) / 10)
+    # raise the 60-120 bands until the low-end total matches again (+extra)
+    for gain in np.arange(0, 20, 0.05):
+        trial = shifted.copy()
+        trial[upper] += gain
+        lin = lambda b: np.sum(10 ** (b[THIRD_OCTAVE_HZ < 120] / 10))
+        if lin(trial) >= lin(bands) * 10 ** (extra_db / 10):
+            return trial
+    raise AssertionError("could not rebalance")
+
+
+def test_808_in_a_higher_key_is_not_eqd_band_by_band():
+    p = load_preset("trap")
+    mix = analyze(shaped_noise(_shift_low_end_up(p.bands_db)), SR)
+    eq = tonal.design(mix, p)
+    low = THIRD_OCTAVE_HZ < 80
+    # Same gain across the low bands: no boost under the root, no cut of the root.
+    assert np.ptp(eq.band_gains_db[low]) < 0.5
+
+
+def test_higher_808_is_reported_as_placement_not_two_problems():
+    from beatmaster.findings import _tone_findings
+    p = load_preset("trap")
+    tone = compare(analyze(shaped_noise(_shift_low_end_up(p.bands_db)), SR), p)
+    assert tone.regions["sub"][2] < -p.tolerance_db and tone.regions["bass"][2] > p.tolerance_db
+    found = _tone_findings(tone)
+    assert not any(f.what.startswith(("sub is", "bass is")) for f in found)
+    assert any(f.level == "info" and "sits higher" in f.what for f in found)
+    assert not any("Total low end" in f.what for f in found)      # total is on target
+
+
+def test_too_much_low_end_overall_is_still_flagged():
+    from beatmaster.findings import _tone_findings
+    p = load_preset("trap")
+    tone = compare(analyze(shaped_noise(_shift_low_end_up(p.bands_db, extra_db=6)), SR), p)
+    assert any(f.level == "check" and "Total low end" in f.what for f in _tone_findings(tone))

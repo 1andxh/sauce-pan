@@ -183,8 +183,25 @@ def _tone_findings(tone: ToneComparison) -> list[Finding]:
     out = []
     p = tone.profile
     label = f"{p.name} ({p.source})"
+    skip = set()
+    sub, bass = tone.regions["sub"][2], tone.regions["bass"][2]
+    if sub * bass < 0 and max(abs(sub), abs(bass)) > p.tolerance_db:
+        # Opposite directions: the low end is *placed* differently, which is
+        # mostly the key of the 808, not a mixing choice. Judge the total.
+        skip = {"sub", "bass"}
+        total = tone.low_end_diff_db
+        where = "higher" if bass > 0 else "lower"
+        out.append(Finding("info", "mix", f"Low end sits {where} than {label}'s average (sub {sub:+.1f} dB, "
+                           f"bass {bass:+.1f} dB) but the total low end is {total:+.1f} dB.",
+                           "Where the 808's energy lands depends on the key: its root note is ~41 Hz in E, ~69 Hz "
+                           "in C#. That's a songwriting choice, not a mix problem, so only the total is judged."))
+        if abs(total) > p.tolerance_db:
+            msg = ("Low end is heavier overall than the genre: it uses up limiter headroom, so the master ends up "
+                   "quieter. Try the 808/kick a little lower.") if total > 0 else (
+                   "Low end is lighter overall than the genre: it'll feel thin on systems. Try the 808/kick louder.")
+            out.append(Finding("check", "mix", f"Total low end is {total:+.1f} dB vs {label}.", msg))
     for region, (_, _, diff) in tone.regions.items():
-        if abs(diff) > p.tolerance_db:
+        if region not in skip and abs(diff) > p.tolerance_db:
             high, low = _REGION_ADVICE[region]
             out.append(Finding("check", "mix", f"{region} is {diff:+.1f} dB vs {label}.", high if diff > 0 else low))
     return out

@@ -42,14 +42,16 @@ def normalise(bands_db: np.ndarray) -> np.ndarray:
     return bands_db - 10 * np.log10(np.sum(10 ** (bands_db / 10)))
 
 
+def span_db(bands_db: np.ndarray, lo: float, hi: float) -> float:
+    """Share of total energy in bands centred in [lo, hi), in dB."""
+    power = 10 ** (normalise(bands_db) / 10)
+    mask = (THIRD_OCTAVE_HZ >= lo) & (THIRD_OCTAVE_HZ < hi)
+    return float(10 * np.log10(power[mask].sum()))
+
+
 def regions_from_bands(bands_db: np.ndarray) -> dict[str, float]:
     """Total energy per human-sized region, from a (normalised) band curve."""
-    power = 10 ** (normalise(bands_db) / 10)
-    out = {}
-    for name, (lo, hi) in REGIONS.items():
-        mask = (THIRD_OCTAVE_HZ >= lo) & (THIRD_OCTAVE_HZ < hi)
-        out[name] = float(10 * np.log10(power[mask].sum()))
-    return out
+    return {name: span_db(bands_db, lo, hi) for name, (lo, hi) in REGIONS.items()}
 
 
 def shape_to_bands(shape: dict) -> np.ndarray:
@@ -124,6 +126,7 @@ class ToneComparison:
     regions: dict[str, tuple[float, float, float]]  # region -> (yours, target, yours - target)
     band_diff_db: np.ndarray                        # per 1/3 octave, yours - target
     score: float                                    # RMS of band differences in tolerances; < 1 is "on target"
+    low_end_diff_db: float                          # low end (20-250 Hz) vs everything above, yours - target
 
 
 def compare(mix: Analysis, profile: Profile) -> ToneComparison:
@@ -132,4 +135,11 @@ def compare(mix: Analysis, profile: Profile) -> ToneComparison:
     r_yours, r_target = regions_from_bands(yours), regions_from_bands(profile.bands_db)
     regions = {k: (r_yours[k], r_target[k], r_yours[k] - r_target[k]) for k in REGIONS}
     score = float(np.sqrt(np.mean((diff / profile.tolerance_db) ** 2)))
-    return ToneComparison(profile, regions, diff, score)
+    # Low end measured against the rest, not against the total: in a beat the
+    # low end *is* most of the total, so its share of it can barely move
+    # (4x more bass takes it from ~80% to ~95%, about +1 dB). Low vs rest
+    # moves dB for dB.
+    def low_vs_rest(b: np.ndarray) -> float:
+        return span_db(b, 20, 250) - span_db(b, 250, 20000)
+    low_end = low_vs_rest(yours) - low_vs_rest(profile.bands_db)
+    return ToneComparison(profile, regions, diff, score, low_end)
