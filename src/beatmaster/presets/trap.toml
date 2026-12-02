@@ -1,0 +1,35 @@
+# Trap / hip-hop: 808 sub dominates, low-mids kept clean so the 808 and kick
+# have room, bright hats on top. Starting estimates, see default.toml.
+name = "trap"
+description = "Heavy 808 sub, clean low-mids, bright hats, very loud"
+loud_lufs = -7.0
+plr = 8.0
+tolerance_db = 3.0
+
+[shape]
+slope_db_per_oct = -3.5
+highpass_hz = 28
+lowpass_hz = 15000
+
+[[shape.bumps]]
+center_hz = 50
+width_oct = 0.8
+gain_db = 5.0            # the 808
+
+[[shape.bumps]]
+center_hz = 350
+width_oct = 1.0
+gain_db = -2.0           # low-mid scoop: mud would mask the 808's harmonics
+
+[[shape.bumps]]
+center_hz = 10000
+width_oct = 1.0
+gain_db = 1.5            # hats and vocal air
+
+[width]
+sub = -35.0
+bass = -25.0
+low_mids = -12.0
+mids = -9.0
+upper_mids = -7.0
+air = -5.0

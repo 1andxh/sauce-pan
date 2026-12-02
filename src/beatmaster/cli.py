@@ -8,12 +8,19 @@ from pathlib import Path
 
 from .findings import build_report
 from .io import StemError, load_stems
+from .profiles import available_presets, load_preset, load_reference
 from .report import text
+
+
+def _profile(args: argparse.Namespace):
+    # A reference track is real data about the sound you want, so it wins
+    # over a genre preset when both are given.
+    return load_reference(args.ref) if args.ref else load_preset(args.genre)
 
 
 def _analyze(args: argparse.Namespace) -> int:
     stemset = load_stems(args.stems)
-    out = text.render(build_report(stemset))
+    out = text.render(build_report(stemset, _profile(args)))
     print(out)
     if args.save:
         dest = Path(args.save)
@@ -27,7 +34,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("analyze", help="Measure stems and list problems. Changes nothing.")
-    p.add_argument("stems", help="Folder (or .zip) of stems exported from FL")
+    p.add_argument("stems", help="Folder or .zip of stems exported from FL, or one song file")
+    p.add_argument("--genre", default="default", choices=available_presets(),
+                   help="Genre preset to compare against (default: %(default)s)")
+    p.add_argument("--ref", metavar="SONG", help="Compare against this reference song instead of a preset")
     p.add_argument("--save", metavar="FILE", help="Also write the report to this file")
     p.set_defaults(func=_analyze)
 

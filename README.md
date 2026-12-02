@@ -7,7 +7,8 @@ industry-style profile that holds up on phones, monitors and big systems.
 The command it installs is `master-beat`.
 
 > **Status:** early. `master-beat analyze` works today: it measures every stem
-> and the summed mix and explains, in plain language, what's wrong and why.
+> and the summed mix, compares the tonal balance against a genre preset or a
+> reference song, and explains in plain language what's wrong and why.
 > Mix fixing and mastering are being built in phases (see [Roadmap](#roadmap)).
 
 ---
@@ -41,10 +42,31 @@ uv sync                            # installs Python 3.12 + dependencies into .v
 
 ### 3. Run
 ```powershell
-uv run master-beat analyze "C:\Beats\Night Drive_stems"
+uv run master-beat analyze "C:\Beats\Night Drive_stems"                  # vs the default profile
+uv run master-beat analyze "C:\Beats\Night Drive_stems" --genre trap     # vs a genre preset
+uv run master-beat analyze "C:\Beats\Night Drive_stems" --ref "C:\Refs\song.wav"  # vs a real song
 uv run master-beat analyze "C:\Beats\Night Drive_stems.zip" --save report.txt
+uv run master-beat analyze "C:\Refs\song.wav" --genre trap               # measure a finished song
 ```
-A folder or a `.zip` of the folder both work.
+A folder, a `.zip` of the folder, or a single finished song all work.
+
+Genres: `default`, `trap`, `drill`, `afrobeats`, `rnb`.
+
+## Genre presets vs reference songs
+
+Both describe the same thing: what a finished track in that style measures
+(tonal balance across 29 one-third-octave bands, loudness, punch, width).
+
+- **Presets** (`src/beatmaster/presets/*.toml`) are written as a readable
+  recipe: a slope (music has more energy low than high), roll-offs at the
+  extremes, and bumps for genre character (trap's 808 sub, amapiano's log-drum
+  range). They are informed starting estimates, not measurements; phase 8
+  replaces them with averages measured from real songs.
+- **`--ref song.wav`** measures a real song you want to sound like. Real data
+  beats an estimate, so `--ref` wins when both are given.
+
+Tonal balance is compared as a *shape* (each band relative to the whole
+spectrum), so a quiet unmastered mix can be compared with a loud master.
 
 ## Example output
 
@@ -102,10 +124,10 @@ compression -> 808 harmonics for phones -> clipper -> true-peak limiter
 
 | Phase | What | Status |
 |---|---|---|
-| 0 | Test whether Waves 15 plugins load from Python (`tools/waves_spike.py`) | script ready, needs a run on Windows |
+| 0 | Test whether Waves plugins load from Python (`tools/waves_spike.py`) | hosting works; limiter test pending |
 | 1 | Load, classify, analyze, text report (`analyze` command) | done |
-| 2 | Genre profiles (trap, afrobeats, R&B, drill) + `--ref track.wav` | next |
-| 3 | Basic master: tonal EQ + limiter, loud and streaming versions (`run` command) | |
+| 2 | Genre profiles (trap, afrobeats, R&B, drill) + `--ref track.wav` | done |
+| 3 | Basic master: tonal EQ + limiter, loud and streaming versions (`run` command) | next |
 | 4 | HTML report with spectrum and loudness graphs | |
 | 5 | Mix engine: mono low end, kick/808 alignment, resonance removal, dynamic EQ for clashing stems, level balance | |
 | 6 | Pro loudness chain: multiband compression, clipper, true-peak limiter, auto-tuning | |
@@ -130,6 +152,8 @@ src/beatmaster/
   io.py             load a folder/zip of stems, validate, align
   classify.py       filename -> role, with FL project-name prefix stripping
   analyze.py        loudness, peaks, tonal balance, stereo measurements
+  profiles.py       genre presets, reference songs, tonal comparison
+  presets/*.toml    genre preset recipes
   dsp/loudness.py   LUFS (via pyloudnorm), loudness over time, true peak
   findings.py       measurements -> advice with reasons
   report/text.py    text report

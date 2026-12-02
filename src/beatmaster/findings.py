@@ -1,8 +1,8 @@
 """Rules that turn measurements into advice you can act on in FL.
 
 Every Finding carries a `why`: the report should teach the cause, not just
-name the symptom. Phase 1 has only genre-independent rules; comparisons
-against a genre profile arrive with profiles.py.
+name the symptom. Stem and mix rules hold for any genre; tone rules compare
+the mix against a Profile (genre preset or reference track).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import numpy as np
 from .analyze import MONO_BELOW_HZ, Analysis, analyze
 from .classify import LOW_END_ROLES, Role, classify_all
 from .io import StemSet
+from .profiles import Profile, ToneComparison, compare
 
 
 @dataclass
@@ -38,6 +39,7 @@ class SessionReport:
     stems: list[StemReport]
     mix: Analysis
     findings: list[Finding]
+    tone: ToneComparison | None = None
 
 
 # Thresholds, named so they can be tuned (and argued with) in one place.
@@ -54,14 +56,8 @@ def sum_stems(stemset: StemSet, roles: list[Role]) -> np.ndarray:
     return np.sum(keep, axis=0)
 
 
-def build_report(stemset: StemSet) -> SessionReport:
-    roles = classify_all([s.name for s in stemset.stems])
-    stems = [StemReport(s.name, r, analyze(s.audio, stemset.sr)) for s, r in zip(stemset.stems, roles)]
-    mix = analyze(sum_stems(stemset, roles), stemset.sr)
-
-    out = [Finding("info", "input", w, "Stems should all be the same length from FL's split export.")
-           for w in stemset.warnings]
-
+def _stem_findings(stems: list[StemReport]) -> list[Finding]:
+    out: list[Finding] = []
     for st in stems:
         a, name = st.analysis, st.name
         if st.role is Role.MASTER:
@@ -101,6 +97,11 @@ def build_report(stemset: StemSet) -> SessionReport:
                                "mud and steals limiter headroom, making the master quieter. A high-pass filter "
                                "(~100–150 Hz) on this insert usually cleans it up without being heard."))
 
+    return out
+
+
+def _mix_findings(mix: Analysis) -> list[Finding]:
+    out: list[Finding] = []
     if mix.correlation < MIX_CORR_MIN:
         out.append(Finding("fix", "mix", f"Whole mix is very wide (correlation {mix.correlation:+.2f}).",
                            "On a phone speaker or mono system, wide content partly cancels. Expect the beat to "
@@ -108,11 +109,67 @@ def build_report(stemset: StemSet) -> SessionReport:
     if mix.low_side_db > LOW_SIDE_MAX_DB:
         out.append(Finding("fix", "mix", f"Mix low end is stereo (side {mix.low_side_db:.0f} dB vs mid below "
                            f"{MONO_BELOW_HZ:.0f} Hz).", "See the stem notes above: bass should be mono."))
-    out.append(Finding("info", "mix", f"Stems summed: {mix.lufs:.1f} LUFS, true peak {mix.true_peak:+.1f} dBTP, "
+    return out
+
+
+# What it means when a region is above / below the profile, and what to try.
+_REGION_ADVICE = {
+    "sub": ("Sub-heavy: booms on big systems, and the limiter spends its headroom on sub, so the master "
+            "ends up quieter. Check the 808/kick level and long 808 tails.",
+            "Light on sub: it'll feel thin on systems and in cars. Check the 808 level, or that the 808 "
+            "isn't high-passed too high."),
+    "bass": ("Too much upper bass (60–250 Hz): sounds boomy or boxy, and blurs the kick and 808 together.",
+             "Not much body (60–250 Hz): the kick and 808 may lack punch and warmth."),
+    "low_mids": ("Muddy (250–500 Hz): usually many melodic stems, pads and 808 harmonics stacking up. "
+                 "Cutting a few dB here on keys/pads is the classic fix.",
+                 "Scooped low-mids: can sound hollow or thin. Usually fine for trap; check the vocals/melody have body."),
+    "mids": ("Mid-heavy (500 Hz–2 kHz): can sound honky or boxy.",
+             "Scooped mids: melodies and vocals may lack body and get lost on small speakers."),
+    "upper_mids": ("Harsh (2–6 kHz): tiring to listen to, especially on phones, whose speakers are loudest in this range.",
+                   "Lacks presence (2–6 kHz): this is where phones play best, so a dull upper-mid range "
+                   "disappears on them. Snare crack, vocal clarity and melody attack live here."),
+    "air": ("Very bright (6 kHz+): hats or cymbals may sound brittle or hissy.",
+            "Dull top (6 kHz+): the beat may sound closed-in next to commercial tracks. Hats and air live here."),
+}
+
+
+def _tone_findings(tone: ToneComparison) -> list[Finding]:
+    out = []
+    p = tone.profile
+    label = f"{p.name} ({p.source})"
+    for region, (_, _, diff) in tone.regions.items():
+        if abs(diff) > p.tolerance_db:
+            high, low = _REGION_ADVICE[region]
+            out.append(Finding("check", "mix", f"{region} is {diff:+.1f} dB vs {label}.", high if diff > 0 else low))
+    return out
+
+
+def build_report(stemset: StemSet, profile: Profile | None = None) -> SessionReport:
+    out = [Finding("info", "input", w, "Stems should all be the same length from FL's split export.")
+           for w in stemset.warnings]
+
+    if stemset.single_track:
+        # A finished song: there are no stems to judge, only the whole track.
+        stems: list[StemReport] = []
+        mix = analyze(stemset.stems[0].audio, stemset.sr)
+        summary = "Track"
+    else:
+        roles = classify_all([s.name for s in stemset.stems])
+        stems = [StemReport(s.name, r, analyze(s.audio, stemset.sr)) for s, r in zip(stemset.stems, roles)]
+        mix = analyze(sum_stems(stemset, roles), stemset.sr)
+        out += _stem_findings(stems)
+        summary = "Stems summed"
+
+    out += _mix_findings(mix)
+    out.append(Finding("info", "mix", f"{summary}: {mix.lufs:.1f} LUFS, true peak {mix.true_peak:+.1f} dBTP, "
                        f"peak-to-loudness {mix.plr:.1f} dB.",
-                       "This is your mix before mastering. Mastering will raise loudness toward the target; "
-                       "the higher the peak-to-loudness number, the more punch there is to work with."))
+                       "Before mastering, a higher peak-to-loudness number means more punch to work with. "
+                       "A finished loud master usually lands around 7-10 dB."))
+
+    tone = compare(mix, profile) if profile else None
+    if tone:
+        out += _tone_findings(tone)
 
     order = {"fix": 0, "check": 1, "info": 2}
     out.sort(key=lambda f: order[f.level])
-    return SessionReport(stemset.sr, str(stemset.source), stems, mix, out)
+    return SessionReport(stemset.sr, str(stemset.source), stems, mix, out, tone)

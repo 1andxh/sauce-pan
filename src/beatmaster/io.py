@@ -37,6 +37,7 @@ class StemSet:
     stems: list[Stem]
     source: Path
     warnings: list[str] = field(default_factory=list)
+    single_track: bool = False  # one finished song (e.g. a reference), not stems
 
     @property
     def length(self) -> int:
@@ -64,7 +65,7 @@ def _audio_files(folder: Path) -> list[Path]:
 
 
 def load_stems(path: str | Path) -> StemSet:
-    """Load every audio file in a folder or .zip as one aligned StemSet."""
+    """Load a folder or .zip of stems as one aligned StemSet, or a single song file."""
     path = Path(path)
     if path.suffix.lower() == ".zip":
         # The temp dir must outlive this call only until audio is in memory.
@@ -78,7 +79,10 @@ def load_stems(path: str | Path) -> StemSet:
         return stemset
     if path.is_dir():
         return _load_folder(path)
-    raise StemError(f"{path} is not a folder or .zip of stems")
+    if path.is_file() and path.suffix.lower() in AUDIO_EXTS:
+        audio, sr = read_audio(path)
+        return StemSet(sr=sr, stems=[Stem(path.stem, path, audio)], source=path, single_track=True)
+    raise StemError(f"{path} is not a folder, .zip or audio file")
 
 
 def _load_folder(folder: Path) -> StemSet:

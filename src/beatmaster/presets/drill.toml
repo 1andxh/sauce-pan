@@ -1,0 +1,35 @@
+# Drill (UK/NY): sliding 808s sit slightly lower than trap, darker top end,
+# aggressive presence. Starting estimates, see default.toml.
+name = "drill"
+description = "Deep sliding 808s, scooped low-mids, darker top, very loud"
+loud_lufs = -7.0
+plr = 8.0
+tolerance_db = 3.0
+
+[shape]
+slope_db_per_oct = -3.5
+highpass_hz = 26
+lowpass_hz = 13000
+
+[[shape.bumps]]
+center_hz = 45
+width_oct = 0.9
+gain_db = 5.0            # 808 slides reach lower
+
+[[shape.bumps]]
+center_hz = 350
+width_oct = 1.0
+gain_db = -2.5
+
+[[shape.bumps]]
+center_hz = 3000
+width_oct = 1.0
+gain_db = 1.0            # snare/vocal bite
+
+[width]
+sub = -35.0
+bass = -25.0
+low_mids = -12.0
+mids = -9.0
+upper_mids = -7.0
+air = -6.0

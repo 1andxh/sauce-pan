@@ -1,0 +1,35 @@
+# R&B / pop: vocal-forward mids, smooth (not harsh) presence, silky air,
+# more dynamics left in. Starting estimates, see default.toml.
+name = "rnb"
+description = "Vocal-forward, smooth presence, silky top, more dynamic"
+loud_lufs = -9.0
+plr = 10.0
+tolerance_db = 3.0
+
+[shape]
+slope_db_per_oct = -3.0
+highpass_hz = 30
+lowpass_hz = 16000
+
+[[shape.bumps]]
+center_hz = 60
+width_oct = 0.8
+gain_db = 2.0
+
+[[shape.bumps]]
+center_hz = 1500
+width_oct = 1.2
+gain_db = 0.8            # vocal body
+
+[[shape.bumps]]
+center_hz = 12000
+width_oct = 1.0
+gain_db = 2.0            # air / "expensive" top
+
+[width]
+sub = -30.0
+bass = -22.0
+low_mids = -12.0
+mids = -9.0
+upper_mids = -7.0
+air = -5.0

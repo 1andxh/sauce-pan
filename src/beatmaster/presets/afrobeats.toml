@@ -1,0 +1,36 @@
+# Afrobeats / amapiano: warm low end that extends into the upper bass (log
+# drums, bass lines ~80-150 Hz), percussion-rich mids and top, a bit less
+# squashed than trap. Starting estimates, see default.toml.
+name = "afrobeats"
+description = "Warm low end incl. log-drum range, lively percussion, groove over loudness"
+loud_lufs = -8.0
+plr = 9.5
+tolerance_db = 3.0
+
+[shape]
+slope_db_per_oct = -3.0
+highpass_hz = 30
+lowpass_hz = 15000
+
+[[shape.bumps]]
+center_hz = 60
+width_oct = 0.8
+gain_db = 2.5
+
+[[shape.bumps]]
+center_hz = 120
+width_oct = 0.7
+gain_db = 2.0            # log drum / bass-line body
+
+[[shape.bumps]]
+center_hz = 4000
+width_oct = 1.2
+gain_db = 1.0            # shakers, percussion, vocal presence
+
+[width]
+sub = -30.0
+bass = -22.0
+low_mids = -12.0
+mids = -9.0
+upper_mids = -6.0
+air = -5.0

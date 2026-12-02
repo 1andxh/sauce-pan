@@ -1,0 +1,26 @@
+# Neutral modern hip-hop/pop balance. Used when no --genre is given.
+# These are informed starting estimates, not measured data. `learn` (phase 8)
+# replaces them with averages measured from real songs; --ref beats both.
+name = "default"
+description = "Neutral modern balance: solid low end, even mids, clear top"
+loud_lufs = -8.0        # loud master target (streaming version is always -14)
+plr = 9.0               # typical peak-to-loudness of a finished loud master
+tolerance_db = 3.0      # a region more than this off target gets flagged
+
+[shape]
+slope_db_per_oct = -3.0  # energy falls ~3 dB per octave going up
+highpass_hz = 30         # below this, mostly rumble
+lowpass_hz = 14000       # above this, mostly hiss
+
+[[shape.bumps]]
+center_hz = 55
+width_oct = 0.8
+gain_db = 2.0            # some sub weight
+
+[width]                  # side vs mid in dB; more negative = narrower
+sub = -30.0              # bass mono
+bass = -22.0
+low_mids = -12.0
+mids = -9.0
+upper_mids = -7.0
+air = -6.0
