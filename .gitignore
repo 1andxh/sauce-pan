@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# your audio never goes in the repo
+*.wav
+*.flac
+*.aif
+*.aiff
+*.zip
