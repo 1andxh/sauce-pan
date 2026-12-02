@@ -1,0 +1,66 @@
+"""Tonal EQ: nudge the mix's spectrum toward a profile's shape.
+
+Why only *part* of the way (strength < 1): the profile is an average of many
+songs. Forcing every beat onto it exactly would sand off its character, and
+a big correction usually means a mix problem better fixed on the stems
+(phase 5). So: smooth the difference, apply a fraction, cap cuts and boosts.
+
+Why linear phase: an ordinary (analog-style) EQ delays some frequencies
+relative to others, smearing transients slightly where it boosts or cuts.
+A linear-phase FIR filter delays *every* frequency by the same amount; we
+remove that delay afterwards, so the kick's attack and its low end stay
+lined up. The trade-off is "pre-ringing" (a faint smear just before sharp
+hits) which stays inaudible with gentle, broad curves like these.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import scipy.signal
+
+from ..analyze import THIRD_OCTAVE_HZ, Analysis
+from ..profiles import Profile, normalise, regions_from_bands
+
+MAX_BOOST_DB = 3.0    # boosting costs limiter headroom, so boost less than cut
+MAX_CUT_DB = 6.0
+NO_CONTENT_DB = 15.0  # if a band is this far under target, there's nothing to boost
+HIGHPASS_HZ = 20.0    # below this is inaudible and only eats headroom
+
+
+@dataclass
+class TonalEq:
+    band_gains_db: np.ndarray        # per 1/3 octave
+    region_gains_db: dict[str, float]  # average gain per region, for the report
+
+
+def design(mix: Analysis, profile: Profile, strength: float = 0.6) -> TonalEq:
+    yours = normalise(mix.bands_db)
+    diff = profile.bands_db - yours                       # + means "needs more"
+    # Smooth across neighbouring bands: EQ broad tilts, not single-band spikes.
+    padded = np.pad(diff, 1, mode="edge")
+    smooth = 0.25 * padded[:-2] + 0.5 * padded[1:-1] + 0.25 * padded[2:]
+    gains = np.clip(strength * smooth, -MAX_CUT_DB, MAX_BOOST_DB)
+    gains = np.where((diff > NO_CONTENT_DB) & (gains > 0), 0.0, gains)
+    # Report the curve's effect per region as the change in that region's energy.
+    after = regions_from_bands(yours + gains)
+    before = regions_from_bands(yours)
+    return TonalEq(gains, {k: after[k] - before[k] for k in before})
+
+
+def apply(audio: np.ndarray, sr: int, eq: TonalEq, numtaps: int = 8191) -> np.ndarray:
+    """Apply the band gains with a linear-phase FIR, delay removed.
+
+    8191 taps at 44.1 kHz is ~0.19 s long: long enough to shape the 25 Hz
+    band (one cycle there is 40 ms) accurately.
+    """
+    nyq = sr / 2
+    f = THIRD_OCTAVE_HZ[THIRD_OCTAVE_HZ < nyq * 0.95]
+    g = eq.band_gains_db[: len(f)]
+    freq = np.concatenate([[0.0, HIGHPASS_HZ * 0.5, HIGHPASS_HZ], f, [nyq]])
+    gain_db = np.concatenate([[-60.0, -24.0, g[0] - 3.0], g, [g[-1]]])
+    h = scipy.signal.firwin2(numtaps, freq, 10 ** (gain_db / 20), fs=sr)
+    delay = (numtaps - 1) // 2
+    out = scipy.signal.oaconvolve(audio, h[:, None], mode="full", axes=0)
+    return out[delay: delay + audio.shape[0]]
