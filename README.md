@@ -31,10 +31,20 @@ only while the kick hits) and then summed back into the beat.
 
 ### 1. Export stems from FL Studio
 - **File > Export > WAV**, tick **Split mixer tracks**.
-- Name your mixer inserts before exporting: `Kick`, `808`, `Clap`, `Hats`,
-  `Keys`, `Vox`... The file names decide how each stem is treated.
-- FL also writes a `Master` file. That's fine: it's detected and left out
-  of the mix sum (otherwise every sound would be doubled).
+- **Name every insert that makes sound** (select it, press F2): `Kick`, `808`,
+  `Snare`, `Hats`, `Perc`, `Keys`, `Vox`... The file names decide how each stem
+  is treated. An unnamed insert that's mostly sub is guessed to be a kick/808.
+- **Keep the effects on your inserts.** Each stem is recorded after its
+  insert's effects and fader, so your mixing choices come with it.
+- **Bypass loudness plugins on the Master channel** (Fruity Limiter, Maximus,
+  Soundgoodizer...). Stems are recorded *before* the Master channel, so master
+  effects never reach them, and loudness is this tool's job anyway.
+- **Route inserts straight to Master.** If several inserts feed a bus insert
+  (e.g. a "Drums" group), the export writes each sound into its own file *and*
+  into the bus file, and summing them would double those sounds.
+- FL also writes `Master` and `Current` files. Both are copies of the whole
+  mix and are left out of the sum automatically (so is any other file that is
+  identical to the master).
 
 ### 2. Install (Windows or macOS)
 Needs [uv](https://docs.astral.sh/uv/) and git.
